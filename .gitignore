@@ -1,0 +1,14 @@
+# macOS が作るファイル
+.DS_Store
+
+# Artifact の元のファイル（公開サイトに載せない）
+artifact/
+
+# 作業用のフォルダ
+_tmp/
+
+# Claude Code の設定（手元の確かめ用のサーバーなど）
+.claude/
+
+# Python が作るファイル
+__pycache__/

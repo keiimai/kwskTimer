@@ -1,0 +1,155 @@
+<!DOCTYPE html>
+<!--
+
+Copyright 2026 keiimai (https://github.com/keiimai)
+
+This program is free software:
+you can redistribute it and/or modify it under the terms of the GNU General Public License
+as published by the Free Software Foundation,
+either version 3 of the License, or (at your option) any later version.
+
+This program is distributed in the hope that it will be useful,
+but WITHOUT ANY WARRANTY;
+without even the implied warranty of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
+See the GNU General Public License for more details.
+
+You should have received a copy of the GNU General Public License along with this program
+(see the LICENSE file).
+If not, see <https://www.gnu.org/licenses/>.
+
+-->
+<html lang="ja">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <title>研修タイマー ver1.0</title>
+  <link rel="stylesheet" href="css/style.css" />
+  <link rel="manifest" href="manifest.webmanifest" />
+  <link rel="icon" href="icons/icon-192.png" />
+  <link rel="apple-touch-icon" href="icons/icon-180.png" />
+  <meta name="theme-color" content="#0c5aa6" />
+</head>
+
+<body>
+  <div id="app" class="app">
+    <header>
+      <h1>研修タイマー <small>ver1.0</small></h1>
+      <div class="header-buttons">
+        <button type="button" id="button-share" aria-label="アプリを共有">共有</button>
+        <button type="button" id="button-reset">リセット</button>
+      </div>
+    </header>
+
+    <p class="now">日本時間 <b id="now" class="num">--:--:--</b><span id="clock-note" class="clock-note"></span></p>
+    <p id="notice" class="notice" role="status" hidden></p>
+
+    <main id="stage" class="stage tone-idle" aria-live="off">
+      <p id="stage-label" class="stage-label">5分</p>
+      <p id="big" class="big num">05:00</p>
+      <p id="message" class="message num"></p>
+      <div id="bar" class="bar" aria-hidden="true" hidden><i id="bar-fill"></i><b id="bar-mark" hidden></b></div>
+      <p id="audio-hint" class="audio-hint" hidden>音を出すには、画面のどこかを一度押してください</p>
+      <!-- 動いている間いつも出す QR コード。参加者が読み込むと、同じタイマーが出る -->
+      <figure id="live" class="live" hidden>
+        <canvas id="live-qr" role="img" aria-label="このタイマーを開く QR コード"></canvas>
+        <figcaption>読み込むと<br />同じタイマー</figcaption>
+      </figure>
+    </main>
+
+    <section id="setup" class="setup" aria-label="設定">
+      <div class="kinds" role="group" aria-label="タイマーの種類">
+        <button type="button" id="kind-duration" aria-pressed="true">時間の長さ</button>
+        <button type="button" id="kind-until" aria-pressed="false">◯時◯分まで</button>
+      </div>
+
+      <div id="panel-duration" class="panel">
+        <div class="presets" role="group" aria-label="よく使う長さ">
+          <button type="button" data-min="1">1分</button>
+          <button type="button" data-min="3">3分</button>
+          <button type="button" data-min="5">5分</button>
+          <button type="button" data-min="10">10分</button>
+          <button type="button" data-min="15">15分</button>
+          <button type="button" data-min="30">30分</button>
+        </div>
+        <!-- PC では打ち込み、スマートフォン・タブレットでは回して選ぶ（どちらを出すかは app.js で決める） -->
+        <div id="dur-type" class="hms" role="group" aria-label="長さ">
+          <label><input type="number" id="dur-h" aria-label="時間" class="num" inputmode="numeric" min="0" max="99" step="1" value="0" /><span>時間</span></label>
+          <label><input type="number" id="dur-m" aria-label="分" class="num" inputmode="numeric" min="0" max="59" step="1" value="5" /><span>分</span></label>
+          <label><input type="number" id="dur-s" aria-label="秒" class="num" inputmode="numeric" min="0" max="59" step="1" value="0" /><span>秒</span></label>
+        </div>
+        <div id="dur-wheel" class="wheels three" role="group" aria-label="長さ" hidden>
+          <div class="wheel-box"><div id="wheel-dh" class="wheel num" tabindex="0" aria-label="時間"></div><span>時間</span></div>
+          <div class="wheel-box"><div id="wheel-dm" class="wheel num" tabindex="0" aria-label="分"></div><span>分</span></div>
+          <div class="wheel-box"><div id="wheel-ds" class="wheel num" tabindex="0" aria-label="秒"></div><span>秒</span></div>
+        </div>
+      </div>
+
+      <div id="panel-until" class="panel" hidden>
+        <p class="panel-title">終わる時刻<small>（日本時間・24 時間）</small></p>
+        <!-- PC では打ち込み、スマートフォン・タブレットでは回して選ぶ（どちらを出すかは app.js で決める） -->
+        <div id="until-type" class="hms" role="group" aria-label="終わる時刻">
+          <label><input type="number" id="until-h" aria-label="時" class="num" inputmode="numeric" min="0" max="23" step="1" /><span>時</span></label>
+          <label><input type="number" id="until-m" aria-label="分" class="num" inputmode="numeric" min="0" max="59" step="1" /><span>分</span></label>
+        </div>
+        <div id="until-wheel" class="wheels" role="group" aria-label="終わる時刻" hidden>
+          <div class="wheel-box"><div id="wheel-h" class="wheel num" tabindex="0" aria-label="時"></div><span>時</span></div>
+          <div class="wheel-box"><div id="wheel-m" class="wheel num" tabindex="0" aria-label="分"></div><span>分</span></div>
+        </div>
+      </div>
+
+      <div class="options">
+        <label class="pick">音
+          <select id="sound">
+            <option value="on">鳴らす</option>
+            <option value="off">鳴らさない</option>
+          </select>
+        </label>
+        <label class="pick">予鈴
+          <select id="prebell">
+            <option value="0">鳴らさない</option>
+            <option value="30">残り30秒</option>
+            <option value="60">残り1分</option>
+            <option value="120">残り2分</option>
+            <option value="180">残り3分</option>
+            <option value="300">残り5分</option>
+            <option value="600">残り10分</option>
+            <option value="900">残り15分</option>
+          </select>
+          <span id="prebell-note" class="prebell-note" hidden>この長さでは鳴りません</span>
+        </label>
+        <button type="button" id="button-test">音を確かめる</button>
+      </div>
+    </section>
+
+    <div class="controls">
+      <button type="button" id="button-stop" class="sub" hidden>停止</button>
+      <button type="button" id="button-extend" class="sub" hidden>＋1分</button>
+      <button type="button" id="button-main" class="main">開始</button>
+    </div>
+  </div>
+
+  <!-- リセットの確かめ（BLS計測器と同じ作り） -->
+  <div id="ask" class="ask" role="dialog" aria-modal="true" aria-labelledby="ask-text" hidden>
+    <div class="ask-box">
+      <p id="ask-text">設定をすべて元に戻しますか？</p>
+      <button type="button" id="button-yes">元に戻してリセット</button>
+      <button type="button" id="button-no">やめる</button>
+    </div>
+  </div>
+
+  <!-- アプリを共有（BLS計測器と同じ作り）。画面いっぱいに重ね、どこを押しても閉じる -->
+  <div id="share" class="share" role="dialog" aria-modal="true" aria-label="アプリを共有" hidden>
+    <p class="share-title">アプリを共有</p>
+    <canvas id="share-qr" class="share-qr" role="img" aria-label="このアプリを開く QR コード"></canvas>
+    <p id="share-url" class="share-url"></p>
+    <button type="button" class="share-close">閉じる</button>
+  </div>
+
+  <script src="js/timer.js"></script>
+  <script src="js/clock.js"></script>
+  <script src="js/sound.js"></script>
+  <script src="js/qrcode.js"></script>
+  <script src="js/wheel.js"></script>
+  <script src="js/app.js"></script>
+</body>
+</html>

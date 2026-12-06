@@ -1,0 +1,730 @@
+/*
+ * SPDX-License-Identifier: GPL-3.0-or-later
+ * Copyright 2026 keiimai
+ */
+
+/* 色。BLS計測器と同じ組み立て（灰の面、紺と青のボタン）。動いている間は白から少しずつ青く濃くし、過ぎたら赤で知らせる */
+:root {
+  color-scheme: light;
+  --text: #14202a;
+  --muted: #51606c;
+  --line: #aab4bc;
+  --neutral: #e9edf0;
+
+  --run: #ffffff;          /* 動いている間の面。プロジェクターでも読めるよう、明るい面に濃い文字（暗い面は映すと沈む）。
+                              実際は js/app.js の RUN_FROM（白）から RUN_TO（青）へ、始めから終わりまで少しずつ濃くなる */
+  --run-frame: #25323d;    /* 動いている間の面の枠 */
+  --over: #c9403a;         /* 時間が過ぎた（赤） */
+  --over-text: #fff;
+  --over-edge: #7d1f1a;    /* 時間が過ぎたときの枠 */
+
+  --start: #25323d;        /* 始めるボタン */
+  --press: #0c5aa6;        /* 選ぶボタン、一時停止 */
+  --press-bg: #e3eef9;
+}
+
+* {
+  box-sizing: border-box;
+  min-width: 0;
+}
+
+html,
+body {
+  height: 100%;
+}
+
+body {
+  margin: 0;
+  background-color: #fff;
+  color: var(--text);
+  font-family: system-ui, -apple-system, "Hiragino Sans", "Noto Sans JP", sans-serif;
+  font-size: 16px;
+  line-height: 1.5;
+  overflow-x: hidden;
+}
+
+h1, p {
+  margin: 0;
+}
+
+[hidden] {
+  display: none !important;
+}
+
+.num {
+  font-variant-numeric: tabular-nums;
+}
+
+button {
+  -webkit-appearance: none;
+  appearance: none;
+  border: 0;
+  border-radius: 12px;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+  touch-action: manipulation;
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-tap-highlight-color: transparent;
+}
+
+button:disabled {
+  cursor: default;
+  opacity: 0.45;
+}
+
+button:focus-visible,
+input:focus-visible,
+select:focus-visible {
+  outline: 3px solid #1769c2;
+  outline-offset: 2px;
+}
+
+/* 画面の高さに収め、数字の面を大きく取る。PC やプロジェクターでは横に広く使う */
+.app {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  height: 100vh;
+  height: 100dvh;
+  min-height: 480px;
+  max-width: 1400px;
+  margin: 0 auto;
+  padding:
+    max(8px, env(safe-area-inset-top))
+    max(16px, env(safe-area-inset-right))
+    max(14px, env(safe-area-inset-bottom))
+    max(16px, env(safe-area-inset-left));
+}
+
+header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+/* 見出し。BLS計測器と同じ形（版は 2 行目、右に［共有］［リセット］） */
+h1 {
+  font-size: 15px;
+  line-height: 1.2;
+  white-space: nowrap;
+}
+
+h1 small {
+  display: block;
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: normal;
+}
+
+.header-buttons {
+  display: flex;
+  flex-shrink: 0;
+  gap: 6px;
+}
+
+.header-buttons button {
+  min-height: 44px;
+  padding: 0 11px;
+  border: 1px solid var(--line);
+  background-color: #fff;
+  font-size: 14px;
+  white-space: nowrap;
+}
+
+.now {
+  color: var(--muted);
+  font-size: 15px;
+}
+
+.now b {
+  color: var(--text);
+  font-size: 18px;
+}
+
+.clock-note {
+  margin-left: 0.8em;
+  font-size: 13px;
+}
+
+/* 共有されたタイマーを開いたときなどの、しばらく出るお知らせ。並びを崩さないよう、上に重ねる */
+.notice {
+  position: fixed;
+  top: max(104px, calc(env(safe-area-inset-top) + 96px));
+  left: 50%;
+  z-index: 500;
+  width: max-content;
+  max-width: calc(100vw - 32px);
+  transform: translateX(-50%);
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.2);
+  padding: 8px 16px;
+  border-radius: 8px;
+  background-color: var(--press-bg);
+  color: var(--press);
+  font-size: 14px;
+  font-weight: 700;
+}
+
+/* 数字の面。色で今の様子を示す */
+.stage {
+  position: relative;
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  min-height: 170px;
+  padding: 12px 14px 16px;
+  border-radius: 16px;
+  background-color: var(--neutral);
+  text-align: center;
+  overflow: hidden;
+  /* 色がぱっと切り替わらないよう、ゆっくり移す */
+  transition: background-color 2s ease, color 2s ease, box-shadow 2s ease;
+}
+
+.stage.tone-run,
+.stage.tone-warn { background-color: var(--run); color: var(--text); box-shadow: inset 0 0 0 4px var(--run-frame); }
+/* 時間が過ぎたら、ゆっくり移さず、すぐに赤にする */
+.stage.tone-over { background-color: var(--over); color: var(--over-text); box-shadow: inset 0 0 0 4px var(--over-edge); transition: none; }
+.stage.tone-paused { background-color: var(--neutral); color: var(--text); }
+
+/* 残り時間の棒（BLS計測器の 1 分の棒と同じ作り）。経過した分だけ、左から青く伸びる */
+.bar {
+  position: relative;
+  width: min(100%, 1100px);
+  height: clamp(16px, 3.2vh, 40px);
+  margin-top: clamp(6px, 1.5vh, 18px);
+  border: 2px solid var(--line);
+  border-radius: 10px;
+  background-color: #fff;
+  overflow: hidden;
+  transition: border-color 2s ease;
+}
+
+.bar i {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  background-color: var(--press);
+  transition: background-color 2s ease;
+}
+
+/* 予鈴の位置 */
+.bar b {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 4px;
+  margin-left: -2px;
+  background-color: var(--run-frame);
+}
+
+/* 予鈴のあとは、印が青く伸びた側に入るので白にする */
+.tone-warn .bar b { background-color: #fff; }
+.tone-over .bar,
+.tone-over .bar i { border-color: #fff; background-color: #fff; transition: none; }
+.tone-paused .bar i { background-color: var(--muted); }
+
+/* 横長の画面では、右下の QR コードの下に棒が入り込まないよう、QR コードの分だけ両側を空ける */
+@media (orientation: landscape) {
+  .bar {
+    width: min(calc(100% - 2 * (clamp(96px, 22vmin, 300px) + 28px)), 1100px);
+  }
+}
+
+.stage-label {
+  font-size: clamp(18px, min(4vw, 4.5vh), 40px);
+  font-weight: 700;
+  line-height: 1.2;
+}
+
+/* 遠くからも読めるよう、画面の幅と高さの両方に合わせて大きくする */
+.big {
+  font-size: clamp(64px, min(26vw, 34vh), 460px);
+  font-weight: 800;
+  letter-spacing: -0.02em;
+  line-height: 1;
+  white-space: nowrap;
+}
+
+/* 「1:05:00」のように長いとき */
+.big.long {
+  font-size: clamp(48px, min(17vw, 30vh), 340px);
+}
+
+/* 設定している間は、設定の欄に場所をゆずる */
+.tone-idle .big {
+  font-size: clamp(56px, min(20vw, 18vh), 240px);
+}
+
+.tone-idle .big.long {
+  font-size: clamp(44px, min(14vw, 16vh), 180px);
+}
+
+.message {
+  min-height: 1.35em;
+  font-size: clamp(16px, min(3.6vw, 4vh), 34px);
+  font-weight: 700;
+  line-height: 1.35;
+}
+
+.tone-over .message {
+  animation: blink 1s steps(1) infinite;
+}
+
+@keyframes blink {
+  50% { opacity: 0.35; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .tone-over .message { animation: none; }
+}
+
+.audio-hint {
+  border: 1px solid var(--line);
+  padding: 4px 12px;
+  border-radius: 8px;
+  background-color: #fff;
+  color: var(--text);
+  font-size: 14px;
+}
+
+/* 設定の欄 */
+.setup {
+  display: grid;
+  gap: 10px;
+}
+
+.kinds {
+  display: flex;
+  padding: 2px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background-color: var(--neutral);
+}
+
+.kinds button {
+  flex: 1;
+  min-height: 44px;
+  border-radius: 9px;
+  background-color: transparent;
+  color: var(--muted);
+  font-weight: 700;
+}
+
+.kinds button[aria-pressed="true"] {
+  background-color: var(--start);
+  color: #fff;
+}
+
+.panel {
+  display: grid;
+  gap: 8px;
+}
+
+.presets {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: 6px;
+}
+
+.panel-until .presets,
+#panel-until .presets {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+
+.presets button {
+  min-height: 48px;
+  border: 1px solid var(--line);
+  background-color: #fff;
+  font-size: 17px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+#panel-until .presets button {
+  font-size: 14px;
+}
+
+.presets button[aria-pressed="true"] {
+  border-color: var(--press);
+  background-color: var(--press-bg);
+  color: var(--press);
+  box-shadow: inset 0 0 0 1px var(--press);
+}
+
+.panel-title {
+  color: var(--muted);
+  font-size: 15px;
+  text-align: center;
+}
+
+.panel-title small {
+  font-size: 12px;
+}
+
+/* 時間・分・秒の 3 つの欄（終わる時刻は、時・分の 2 つ） */
+.hms {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
+}
+
+#panel-until .hms {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.hms label {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  color: var(--muted);
+  font-size: 15px;
+  white-space: nowrap;
+}
+
+/* スマートフォン・タブレットで、時・分を回して選ぶ欄。真ん中の行が選んだ数 */
+.wheels {
+  display: flex;
+  justify-content: center;
+  gap: 24px;
+}
+
+.wheel-box {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--muted);
+  font-size: 15px;
+}
+
+.wheel {
+  /* 3 行分の高さ。上下に 1 行分の余白を入れ、最初と最後の数も真ん中に来られるようにする */
+  width: 4.2em;
+  height: 134px; /* 枠の 1px ずつを足す */
+  padding: 44px 0;
+  overflow-y: scroll;
+  scroll-snap-type: y mandatory;
+  overscroll-behavior: contain;
+  scrollbar-width: none;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  /* 真ん中の行に色の帯を敷く（scroll なので、中身を回しても帯は動かない） */
+  background: linear-gradient(transparent calc(50% - 22px), var(--press-bg) calc(50% - 22px), var(--press-bg) calc(50% + 22px), transparent calc(50% + 22px)) scroll;
+  color: var(--text);
+  font-size: 24px;
+  font-weight: 700;
+  text-align: center;
+}
+
+/* 長さは 3 列並ぶので、スマートフォンの幅に収まるよう少し細くする */
+.wheels.three {
+  gap: 10px;
+}
+
+.wheels.three .wheel {
+  width: 3em;
+  font-size: 22px;
+}
+
+.wheels.three .wheel-box {
+  gap: 4px;
+  font-size: 14px;
+}
+
+.wheel::-webkit-scrollbar {
+  display: none;
+}
+
+.wheel-item {
+  height: 44px;
+  line-height: 44px;
+  scroll-snap-align: center;
+}
+
+input[type="number"] {
+  min-height: 44px;
+  padding: 0 10px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background-color: #fff;
+  color: var(--text);
+  font: inherit;
+  font-size: 22px;
+  font-weight: 700;
+  text-align: center;
+}
+
+input[type="number"] {
+  width: 3.2em;
+  padding: 0 4px;
+  -moz-appearance: textfield;
+}
+
+input[type="number"]::-webkit-inner-spin-button,
+input[type="number"]::-webkit-outer-spin-button {
+  -webkit-appearance: none;
+  margin: 0;
+}
+
+.options {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.pick {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  font-size: 15px;
+}
+
+.prebell-note {
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.pick select {
+  min-height: 40px;
+  padding: 0 8px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background-color: #fff;
+  color: var(--text);
+  font: inherit;
+  font-size: 15px;
+}
+
+#button-test {
+  min-height: 40px;
+  padding: 0 12px;
+  border: 1px solid var(--line);
+  background-color: #fff;
+  font-size: 14px;
+}
+
+/* 下のボタン。大きなボタンを、親指の届く右下に置く */
+.controls {
+  display: flex;
+  gap: 8px;
+}
+
+.controls button {
+  min-height: 64px;
+  font-size: 20px;
+  font-weight: 800;
+}
+
+.controls .main {
+  flex: 2;
+  color: #fff;
+}
+
+.controls .main.start { background-color: var(--start); }
+.controls .main.press { background-color: var(--press); }
+
+.controls .sub {
+  flex: 1;
+  border: 1px solid var(--line);
+  background-color: #fff;
+}
+
+.controls .sub.wide {
+  flex: 2;
+}
+
+#button-stop.armed {
+  border-color: var(--over-edge);
+  background-color: #fde4e4;
+  color: #a81c1c;
+  font-size: 16px;
+}
+
+/* 横長の画面（PC・タブレットの横向き）では、設定の欄を数字の横に置く */
+@media (min-width: 900px) and (orientation: landscape) {
+  .app {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 380px;
+    grid-template-rows: auto auto minmax(0, 1fr) auto;
+    column-gap: 16px;
+  }
+
+  header,
+  .now {
+    grid-column: 1 / -1;
+  }
+
+  .stage {
+    grid-row: 3 / 5;
+    grid-column: 1;
+  }
+
+  .setup {
+    grid-row: 3;
+    grid-column: 2;
+    align-content: start;
+  }
+
+  .controls {
+    grid-row: 4;
+    grid-column: 2;
+  }
+
+  .presets {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+
+  #panel-until .presets {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .tone-idle .big {
+    font-size: clamp(56px, min(14vw, 30vh), 300px);
+  }
+
+  .tone-idle .big.long {
+    font-size: clamp(44px, min(10vw, 24vh), 220px);
+  }
+
+  /* 動いている間は、数字の面を横いっぱいに使い、ボタンは下に並べる */
+  .app.running {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto auto minmax(0, 1fr) auto;
+  }
+
+  .app.running .stage {
+    grid-row: 3;
+  }
+
+  .app.running .controls {
+    grid-row: 4;
+    grid-column: 1;
+    justify-content: flex-end;
+  }
+
+  .app.running .controls button {
+    flex: 0 0 200px;
+  }
+}
+
+/* アプリを共有。画面いっぱいに重ね、どこを押しても閉じる（BLS計測器と同じ作り） */
+.share {
+  position: fixed;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  z-index: 1000;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 16px;
+  padding: 16px;
+  background-color: #fff;
+  text-align: center;
+}
+
+.share-title {
+  font-size: 20px;
+  font-weight: 700;
+}
+
+/* QR コードは 1 マス = 1 ピクセルで描き、ぼやけないようにマスの角をそのまま保って拡大する */
+.share-qr {
+  width: min(80vw, 55vh);
+  height: auto;
+  image-rendering: crisp-edges;
+  image-rendering: pixelated;
+}
+
+.share-url {
+  color: var(--muted);
+  font-size: 14px;
+  overflow-wrap: anywhere;
+}
+
+.share-close {
+  min-height: 48px;
+  padding: 0 32px;
+  border: 1px solid var(--line);
+  background-color: #fff;
+  font-size: 18px;
+}
+
+/* 動いている間、数字の面の右下にいつも出す QR コード。参加者が読み込むと同じタイマーが出る */
+.live {
+  position: absolute;
+  border: 1px solid var(--line);
+  right: 12px;
+  bottom: 12px;
+  display: grid;
+  justify-items: center;
+  gap: 2px;
+  margin: 0;
+  padding: 6px 6px 4px;
+  border-radius: 10px;
+  background-color: #fff;
+  color: var(--text);
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 1.25;
+}
+
+.live canvas {
+  display: block;
+  width: clamp(96px, 22vmin, 300px);
+  height: auto;
+  image-rendering: crisp-edges;
+  image-rendering: pixelated;
+}
+
+/* リセットの確かめ（BLS計測器と同じ作り） */
+.ask {
+  position: fixed;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  z-index: 1000;
+  display: grid;
+  place-items: center;
+  padding: 20px;
+  background-color: rgba(10, 18, 25, 0.6);
+}
+
+.ask-box {
+  display: grid;
+  gap: 12px;
+  width: 100%;
+  max-width: 340px;
+  padding: 20px;
+  border-radius: 16px;
+  background-color: #fff;
+}
+
+.ask-box p {
+  font-size: 17px;
+  font-weight: 700;
+}
+
+.ask-box button {
+  min-height: 52px;
+  background-color: var(--neutral);
+  font-weight: 700;
+}
+
+.ask-box #button-yes {
+  background-color: var(--start);
+  color: #fff;
+}
